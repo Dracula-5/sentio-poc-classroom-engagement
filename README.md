@@ -1,98 +1,107 @@
 # Classroom Engagement Heatmap & Group Analysis
-**Sentio Mind · POC Assignment · Project 3**
+**Sentio Mind · POC Assignment · Project 3 · Version 2**
 
-GitHub: https://github.com/Sentiodirector/sentio-poc-classroom-engagement.git
-Branch: FirstName_LastName_RollNumber
+Branch `Prudhvi_B23416` · upstream: https://github.com/Sentiodirector/sentio-poc-classroom-engagement · V1 as submitted: tag [`v1-submitted`](https://github.com/Dracula-5/sentio-poc-classroom-engagement/tree/v1-submitted)
 
----
+`solution.py` reads a classroom video and measures how engaged the class is as a group. It scores every face in each 6-second window from gaze, eye openness and head pose, follows students across the video, maps engagement onto a 4×6 grid of the camera frame, and writes:
 
-## Why This Exists
+- `engagement_output.json`: the per-window scores, gaze split, zones, peak, trough and the three worst windows
+- `engagement_report.html`: a dashboard that works offline: summary, engagement timeline, gaze chart, zone heatmap with the likely teacher zone, and face thumbnails for the three worst windows
 
-Sentio Mind tracks individuals. But teachers want to understand the room. Which 6-second window had the highest collective attention? Which seats are chronically disengaged? Is the class losing focus after 20 minutes? None of that is possible right now. Your job is to build it.
+`README_V2.md` lists every change from V1, with the reason for each and all test results.
 
----
+## Quick start
 
-## What You Receive
+Python 3.10 or 3.11 (MediaPipe has no wheel for newer versions).
 
-```
-p3_classroom_engagement/
-├── video_sample_1.mov            ← download from dataset link in your assignment
-├── classroom_engagement.py       ← your template — copy to solution.py
-├── classroom_engagement.json     ← schema for engagement_output.json
-└── README.md
-```
+```bash
+python -m venv .venv
+source .venv/bin/activate                     # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pip install face_recognition==1.3.0 --no-deps  # dlib comes prebuilt from dlib-bin
 
----
-
-## What You Must Build
-
-Run `python solution.py` → it must produce:
-
-1. `engagement_report.html` — dashboard with timeline chart, heatmap, and evidence thumbnails
-2. `engagement_output.json` — follows `classroom_engagement.json` schema exactly
-
-### How Scoring Works
-
-For each face detected in a window:
-```
-face_engagement = (forward_gaze × 40) + (eye_openness × 0.25) + (head_pose × 0.35)
-```
-- `forward_gaze` — 1 if gaze is "forward", else 0.25
-- `eye_openness` — 0 to 100 from face mesh, used directly
-- `head_pose` — 1.0 if head roughly faces camera, else 0.3
-
-Group score for window = mean of all face scores in that window. If no faces: score = 0.
-
-### Spatial Zone Assignment
-
-```python
-zone_col = int((face_center_x / frame_width)  * 6)   # 0–5
-zone_row = int((face_center_y / frame_height) * 4)   # 0–3
-zone_id  = f"R{zone_row + 1}C{zone_col + 1}"
+python solution.py                            # analyses video_sample_1.mov in this folder
+python solution.py path/to/any_video.mp4      # or any other video (.mov, .mp4, .avi)
+python -m pytest -q                           # 30 tests
 ```
 
-Clamp column to max 5, row to max 3.
+The JSON's `"video"` field records which file was analysed. `video_sample_1.mov` is not in the repository; it comes from the assignment's dataset link.
 
-### What the Report Must Show
+## How it works
 
-1. Session summary: overall score, peak window, trough window, total persons
-2. Line chart: X = time in minutes, Y = engagement 0–100 (green ≥70, amber 50–70, red <50)
-3. Heatmap: 4-row × 6-column grid, each cell coloured by zone engagement score
-4. Evidence: for the 3 worst windows — timestamp, score, face thumbnail collage
+1. **Sampling.** Every 15th frame is analysed (2 fps for a 30 fps video), grouped into 6-second windows.
+2. **Face detection.** MediaPipe face detection, then the face_recognition HOG detector when MediaPipe finds nothing, then MTCNN if it is installed, plus a filtered Haar cascade. Overlapping boxes are merged.
+3. **Face landmarks.** One MediaPipe Face Mesh pass per face gives the iris and eye points used for the next three signals.
+4. **Signals.** Gaze from the iris position between the eye corners, plus the nose position for "down". Eye openness from the eye aspect ratio. Head pose from the nose offset between the eyes.
+5. **Score.** Each face gets `forward_gaze × 40 + eye_openness × 0.25 + head_pose × 35` (0–100). A window's score is the mean of its faces, or 0 when no face is seen.
+6. **Tracking.** A 128-number face embedding identifies each student across frames, so the person count reflects distinct people.
+7. **Zones and teacher.** Each face is placed in a 4×6 zone (`R1C1`–`R4C6`). The likely teacher zone is the one with the most detections plus the most movement.
 
----
+The brief writes `head_pose × 0.35`, which would make head pose worth at most 0.35 points. V2 uses `× 35`, as V1 did, so the three parts add up to 100.
 
-## Hard Rules
+## What changed from V1
 
-- Do not rename functions in `classroom_engagement.py`
-- Do not change key names in `classroom_engagement.json`
-- Window size is configurable — default 6 seconds
-- `engagement_report.html` must work offline, no CDN
-- Python 3.9+, no Jupyter notebooks
+| Area | V1 | V2 |
+|---|---|---|
+| Face detection | Haar cascade only | MediaPipe → HOG → MTCNN cascade, plus Haar; finds about twice as many faces |
+| Gaze | Brightness of image halves (measured lighting) | Iris position from Face Mesh |
+| Eye openness | Edge density | Eye aspect ratio from Face Mesh |
+| Head pose | Copied from gaze | Its own measurement from landmarks |
+| Person tracking | Position only, never expired (61 persons for 13–24 per window) | Face embeddings; tracks expire |
+| Frame sampling | Accidentally sampled twice (about 1 fps) | Once, at a stated rate |
+| Report | Chart.js from a CDN (blank offline) | Inline SVG and CSS; no scripts or external links |
+| Video input | Fixed file name | Optional path argument |
+| Tests | None | 30 pytest tests |
 
-## Libraries
+## Results
 
-```
-opencv-python==4.9.0   mediapipe==0.10.14   numpy==1.26.4   Pillow==10.3.0
-```
+The assignment video was not available when V2 was finished, so the committed `engagement_output.json` and `engagement_report.html` come from a free stock clip ([Pexels 10602890](https://www.pexels.com/video/students-in-class-10602890/)). Running `python solution.py` on `video_sample_1.mov` replaces both files.
 
----
+V2 was also compared with V1 on longer free stock sessions. Each one joins clips a single creator filmed in one room with the same students.
 
-## Submit
+| Session | Length | V1 overall · score range · windows with no face found | V2 overall · score range · windows with no face found |
+|---|---|---|---|
+| University lecture | 2:33 | 72 · 44–100 · 0 | 64 · 41–87 · 0 |
+| Exam room | 1:44 | 49 · 0–100 · 3 | 53 · 38–70 · 0 |
+| High-school class | 2:35 | 37 · 0–100 · 9 | 60 · 35–84 · 0 |
 
-| # | File | What |
-|---|------|------|
-| 1 | `solution.py` | Working script |
-| 2 | `engagement_report.html` | Full dashboard |
-| 3 | `engagement_output.json` | Output matching schema |
-| 4 | `demo.mp4` | Screen recording under 2 min |
+V2's timeline follows what happens in the room. In the lecture it scores 76–78 while the professor talks and 70–84 while hands are up, then drops to 47–62 during laptop work and group chat. V1 found no face in 9 of the 26 high-school windows and scored each of them 0. The full comparison, including five shorter clips, is in `README_V2.md`.
 
-Push to your branch only. Do not touch main.
+**Speed.** On a 6-core laptop, V2 takes about 3–4 times the video's length on these sessions (the two 2.5-minute sessions took 8.3 and 9.2 minutes). Most of that time goes to face embeddings. V1 took seconds, but it missed many faces.
 
----
+## The brief, point by point
 
-## Bonus
+| Requirement | Status |
+|---|---|
+| `python solution.py` writes the report and the JSON | Yes |
+| JSON follows `classroom_engagement.json` | Every schema key is present, and `worst_3_windows` matches exactly. Kept from V1: `peak_window` and `trough_window` are full window objects (`engagement_score` rather than `score`, no `dominant_gaze`), and there are extra keys (`teacher_zone`, per-window zone counts and motion) |
+| Function names unchanged | All 8 public functions keep their names and signatures |
+| Score formula, window mean, 0 when no faces | Yes (head pose × 35, see above) |
+| Zone formula with clamping | Yes, `get_zone` is unchanged |
+| Report: summary, timeline with green/amber/red bands, 4×6 heatmap, worst-3 evidence | Yes |
+| Works offline, no CDN | Yes: no scripts or external links (checked by a test) |
+| Window size configurable, default 6 s | `WINDOW_SEC = 6` |
+| Python 3.9+, no notebooks | Python 3.10 or 3.11, scripts only |
+| mediapipe 0.10.14 | 0.10.18, because PyPI no longer serves 0.10.14 |
+| Bonus: mark the teacher zone | Outlined and labelled in the heatmap. It is unreliable (see below) |
 
-Identify which zone likely contains the teacher (usually has the most detections and highest motion variance) and mark it differently in the heatmap.
+## Known limits
+
+- **No accuracy figure.** There is no labelled data yet, so the scores show relative engagement over time, not a validated measure.
+- **The teacher zone is usually wrong.** It is built from faces, and a teacher facing the class has their back to the camera. On the stock clips it picked a student zone every time a teacher was visible.
+- **"Down" is over-counted.** The `GAZE_V_THRESH` threshold sits close to the value a face looking straight ahead already gives, so a camera mounted above the class labels many students as looking down.
+- **Person counts drift.** They run high when students turn or move a lot, and across camera cuts. They run low when students face away.
+- **Zones are parts of the image, not seats.**
+
+## Files
+
+| File | What |
+|---|---|
+| `solution.py` | The pipeline. Settings are at the top of the file |
+| `tests/test_solution.py` | 30 tests: maths, scoring, tracking, end-to-end runs |
+| `README_V2.md` | Every V1 → V2 change with reasons, and all results |
+| `requirements.txt` | Pinned libraries and install order |
+| `engagement_output.json`, `engagement_report.html` | Output of the stock-clip run |
+| `demo.mp4` | V1 screen recording |
 
 *Sentio Mind · 2026*
