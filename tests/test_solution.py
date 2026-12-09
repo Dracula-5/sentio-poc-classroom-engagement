@@ -269,11 +269,11 @@ def test_teacher_zone_empty_input_is_none():
 # 8. End to end on a synthetic video
 # ---------------------------------------------------------------------------
 
-def _write_synthetic_video(path: Path, seconds=13, fps=30, size=(320, 240)):
+def _write_synthetic_video(path: Path, seconds=13, fps=30, size=(320, 240), n_frames=None):
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
     assert writer.isOpened(), "OpenCV could not open a video writer"
     rng = np.random.default_rng(7)
-    for i in range(seconds * fps):
+    for i in range(n_frames if n_frames is not None else int(seconds * fps)):
         frame = np.full((size[1], size[0], 3), 90, np.uint8)
         frame += rng.integers(0, 20, frame.shape, dtype=np.uint8)
         x = 20 + (i * 3) % (size[0] - 80)
@@ -308,6 +308,21 @@ def test_end_to_end_synthetic_video(tmp_path):
     page = (tmp_path / "engagement_report.html").read_text(encoding="utf-8")
     assert "<svg" in page
     assert "http://" not in page and "https://" not in page and "<script src" not in page
+
+
+def test_no_empty_tail_window_and_video_path_argument(tmp_path):
+    # 29.97 fps -> 179 frames per 6 s window. Frame 179 is left over but is not a sampled
+    # frame (179 % 15 != 0), so it must not become an extra 0-score window.
+    _write_synthetic_video(tmp_path / "clip.mp4", fps=29.97, n_frames=180)
+    shutil.copy(ROOT / "solution.py", tmp_path / "solution.py")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    proc = subprocess.run([sys.executable, "solution.py", "clip.mp4"], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=900)
+    assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+
+    data = json.loads((tmp_path / "engagement_output.json").read_text(encoding="utf-8"))
+    assert data["video"] == "clip.mp4"
+    assert len(data["time_windows"]) == 1
 
 
 # ---------------------------------------------------------------------------

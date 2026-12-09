@@ -20,7 +20,7 @@ V2 upgrades the V1 CPU-only OpenCV baseline (tag `v1-submitted`). The inputs and
 | Emotion | none | Optional DeepFace boost (+15 happy/surprise, −10 sad/angry/disgust/fear), off by default (`USE_EMOTION = False`) | Experimental. Needs TensorFlow |
 | Speed | n/a | Embeddings run in a small process pool (`EMBED_WORKERS`, default min(6, CPUs − 1)) while Face Mesh scores the same frame | The `dlib-bin` wheel is built without BLAS (~0.4 s per face) and holds the GIL. Results are identical to serial |
 | Robustness | n/a | Every estimator returns a safe value on empty, tiny or noise crops. A partial last window is flushed even when the container misreports its frame count | Never crash mid-video |
-| Tests | none | `tests/test_solution.py`: 28 pytest tests (zones, NMS, EAR/iris maths, score formula, tracking, teacher zone, synthetic end-to-end run, real-face checks) | Regression safety |
+| Tests | none | `tests/test_solution.py`: 29 pytest tests (zones, NMS, EAR/iris maths, score formula, tracking, teacher zone, synthetic end-to-end runs, real-face checks) | Regression safety |
 
 ## Score formula
 
@@ -41,11 +41,37 @@ python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Script
 pip install -r requirements.txt
 pip install face_recognition==1.3.0 --no-deps             # dlib comes from dlib-bin
 python solution.py                                        # needs video_sample_1.mov in this folder
+python solution.py path/to/any_video.mp4                  # or analyse any other video
 ```
+
+Any format OpenCV can read works (`.mov`, `.mp4`, `.avi`). The outputs are always `engagement_output.json` and `engagement_report.html`, and the JSON `"video"` field records which file was analysed.
 
 Optional: `pip install mtcnn deepface` (needs TensorFlow) enables the third detector and, with `USE_EMOTION = True`, the emotion boost. Without them the code skips both.
 
 Main settings at the top of `solution.py`: `WINDOW_SEC` (6), `SAMPLE_EVERY_N` (15), `FACE_CROP_PAD`, `GAZE_H_THRESH`, `GAZE_V_THRESH`, `HEAD_YAW_THRESH`, `EMBED_MATCH_THRESH`, `CENTROID_MATCH_PX`, `NMS_IOU_THRESH`, `EMBED_WORKERS`, `USE_EMOTION`.
+
+## Sample run (stand-in video)
+
+The committed `engagement_output.json` and `engagement_report.html` come from a free stock clip, not from `video_sample_1.mov`: [Pexels video 10602890, "Students in class"](https://www.pexels.com/video/students-in-class-10602890/) (Pexels licence, free to use). It is 30 s at 1280×720 from a fixed front camera, with about 12–13 students visible; around 0:27 the class ends and students stand up. Running the real video replaces both files.
+
+```bash
+mkdir sample_videos
+curl -L -o sample_videos/pexels_students_in_class_10602890.mp4 https://videos.pexels.com/video-files/10602890/10602890-hd_1280_720_30fps.mp4
+python solution.py sample_videos/pexels_students_in_class_10602890.mp4
+```
+
+| On this clip | V1 | V2 |
+|---|---|---|
+| Overall engagement | 58 | 50 |
+| Peak window | W2 @ 0:06, 70.37 | W5 @ 0:24, 74.07 (students standing, facing camera) |
+| Trough window | W4 @ 0:18, 50.98 | W4 @ 0:18, 43.20 |
+| Face detections (all windows) | 108 | 237 |
+| Total persons | 19 | 22 (8–13 per window) |
+| Gaze forward / down / left / right | 30 / 21 / 46 / 11 | 83 / 60 / 77 / 17 |
+| Teacher zone | R2C1 | R2C1 |
+| Run time (6-core laptop) | 7 s | 43–79 s |
+
+V2 finds more than twice as many faces. Its total-persons count is still above the true number: students who stand up and move more than 60 px without a usable embedding get a new ID.
 
 ## Test
 

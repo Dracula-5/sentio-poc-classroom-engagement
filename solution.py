@@ -1335,8 +1335,10 @@ if __name__ == "__main__":
         pass
 
     t_start = time.time()
+    if len(sys.argv) > 1:                      # optional: python solution.py path/to/any_video.mp4
+        VIDEO_PATH = Path(sys.argv[1])
     if not VIDEO_PATH.exists():
-        print(f"ERROR: {VIDEO_PATH} not found")
+        print(f"ERROR: {VIDEO_PATH} not found  (usage: python solution.py [path/to/video])")
         sys.exit(1)
 
     cap   = cv2.VideoCapture(str(VIDEO_PATH))
@@ -1353,7 +1355,6 @@ if __name__ == "__main__":
     frames_per_window = max(1, int(WINDOW_SEC * fps))
     windows       = []
     window_buf    = []
-    frames_in_buf = 0
     w_start_sec   = 0.0
     frame_idx     = 0
     _TRACKED_PERSONS = {}
@@ -1376,19 +1377,19 @@ if __name__ == "__main__":
 
         if frame_idx % SAMPLE_EVERY_N == 0:
             window_buf.append((frame_idx, ts, frame.copy()))
-        frames_in_buf += 1
 
         if (frame_idx + 1) % frames_per_window == 0:
             _finish_window(window_buf, windows, fw, fh, w_start_sec, ts)
             window_buf    = []
-            frames_in_buf = 0
             w_start_sec   = ts + 1 / fps
 
         frame_idx += 1
     cap.release()
 
-    # Flush the last partial window (also covers containers that misreport frame count)
-    if frames_in_buf > 0:
+    # Flush the last partial window (also covers containers that misreport frame count).
+    # Only if it holds at least one sampled frame: a few leftover unsampled frames
+    # (e.g. 900 frames at 29.97 fps) must not become an empty 0-score window.
+    if window_buf:
         _finish_window(window_buf, windows, fw, fh, w_start_sec, (frame_idx - 1) / fps)
     if _EMBED_POOL:
         _EMBED_POOL.shutdown()
