@@ -19,8 +19,8 @@ V2 upgrades the V1 CPU-only OpenCV baseline (tag `v1-submitted`). The inputs and
 | Report | Chart.js from a CDN (blank offline) | Inline SVG timeline (minutes on x, 0–100 on y, green/amber/red bands) and stacked gaze bars, with hover tooltips and a data table. Zones that never had a face show grey "no faces". Worst windows show m:ss, score and face collage. No scripts, no external URLs | Brief: "must work offline, no CDN" |
 | Emotion | none | Optional DeepFace boost (+15 happy/surprise, −10 sad/angry/disgust/fear), off by default (`USE_EMOTION = False`) | Experimental. Needs TensorFlow |
 | Speed | n/a | Embeddings run in a small process pool (`EMBED_WORKERS`, default min(6, CPUs − 1)) while Face Mesh scores the same frame | The `dlib-bin` wheel is built without BLAS (~0.4 s per face) and holds the GIL. Results are identical to serial |
-| Robustness | n/a | Every estimator returns a safe value on empty, tiny or noise crops. A partial last window is flushed even when the container misreports its frame count | Never crash mid-video |
-| Tests | none | `tests/test_solution.py`: 29 pytest tests (zones, NMS, EAR/iris maths, score formula, tracking, teacher zone, synthetic end-to-end runs, real-face checks) | Regression safety |
+| Robustness | n/a | Every estimator returns a safe value on empty, tiny or noise crops. The video is read to the end even when the container misreports its frame count. A leftover tail under half a window joins the previous window, and a tail with no sampled frame is dropped | Never crash mid-video; no 1-second or empty "window" can become the peak or trough |
+| Tests | none | `tests/test_solution.py`: 30 pytest tests (zones, NMS, EAR/iris maths, score formula, tracking, teacher zone, synthetic end-to-end runs, real-face checks) | Regression safety |
 
 ## Score formula
 
@@ -73,6 +73,24 @@ python solution.py sample_videos/pexels_students_in_class_10602890.mp4
 
 V2 finds more than twice as many faces. Its total-persons count is still above the true number: students who stand up and move more than 60 px without a usable embedding get a new ID.
 
+### Five more clips
+
+Free stock clips from [Pexels](https://www.pexels.com/) and [Mixkit](https://mixkit.co/free-stock-video/class-room/), run with V1 and V2. "Visible" counts people by eye from frames across each clip.
+
+| Clip | Length | Visible | V1 overall / persons / faces | V2 overall / persons / faces | V2 teacher zone (teacher actually at) | V2 run time |
+|---|---|---|---|---|---|---|
+| Lecture hall (Pexels 8196812) | 25 s | 6 students + teacher | 85 / 8 / 74 | 77 / 8 / 154 | R2C5 (C1, back to camera) | 73–93 s |
+| Tiered seats (Pexels 8198513) | 16 s | 5 students | 71 / 7 / 61 | 47 / 10 / 111 | R1C4 (C5–C6, back to camera) | 61 s |
+| Anatomy lecture (Mixkit 24259) | 16 s | ~7 students + teacher | 45 / 4 / 42 | 81 / 10 / 123 | R3C2 (C4–C5) | 56 s |
+| Side angle (Pexels 32113820) | 8 s | ~8 students | 55 / 6 / 33 | 67 / 8 / 71 | R2C3 (no teacher in frame) | 39 s |
+| Kids from behind (Mixkit 35954) | 21 s | ~12 children, mostly backs, + teacher | 0 / 0 / 0 | 53 / 5 / 47 | R2C1 (C5, at the board) | 103 s |
+
+- V2 detects about twice as many faces as V1 on every clip. V1 found no face at all in the from-behind clip.
+- Person totals are right or within 1 for the lecture hall and side angle. They are 2–5 too high for tiered seats and anatomy, where students turn and laugh and get a new ID. They are too low from behind, where most children show no face.
+- V1's brightness gaze put all 42 anatomy faces at "right". V2 puts 96 of 123 at "forward", which matches students watching the lecture.
+- Tiered seats has the biggest drop (71 → 47): 63 of 111 faces are "down". The students are writing, but part of this is the tight `GAZE_V_THRESH` (see Known limits).
+- The teacher zone was wrong on all four clips that show a teacher. "Most detections + motion" picks the busiest student zone, and a teacher who faces the class has their back to the camera, so their face is never detected.
+
 ## Test
 
 ```bash
@@ -87,6 +105,7 @@ The two real-face tests use the image in `SENTIO_FACE_IMAGE`, or the middle fram
 - **No labelled ground truth yet**, so there is no accuracy number. Scores show relative engagement over time, not a validated measure.
 - **Back-of-head views are still undetected**: students looking down at a desk or turned away often produce no face, which lowers the person count instead of lowering the score.
 - **Zones are image regions, not seats.** The 4×6 grid splits the camera frame, so a zone can mix rows of students and a moving student changes zone.
+- **The teacher zone is unreliable.** It is built only from detected faces, and a teacher facing the class has their back to the camera. On five stock clips it picked a student zone every time a teacher was visible. Body or person detection, not faces, would be needed to locate the teacher.
 - **Thresholds are untuned.** For a frontal face the nose-position ratio already sits near +0.09, so `GAZE_V_THRESH = 0.12` leaves little margin. A camera mounted above the class pushes many faces over it, so they count as "down" and not facing. `EMBED_MATCH_THRESH = 0.55` can also merge different students when face crops are small and blurry (around 60 px).
 - MediaPipe's full-range detector runs on a 192 px input, so small faces in a wide classroom shot are often missed. When it finds nothing, the slower HOG detector runs on that frame.
 - Runtime is dominated by dlib embeddings: about 0.4 s per face per CPU core with the `dlib-bin` wheel.

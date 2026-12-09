@@ -1355,6 +1355,7 @@ if __name__ == "__main__":
     frames_per_window = max(1, int(WINDOW_SEC * fps))
     windows       = []
     window_buf    = []
+    pending       = None   # last full window, scored one step late so a short tail can join it
     w_start_sec   = 0.0
     frame_idx     = 0
     _TRACKED_PERSONS = {}
@@ -1379,18 +1380,29 @@ if __name__ == "__main__":
             window_buf.append((frame_idx, ts, frame.copy()))
 
         if (frame_idx + 1) % frames_per_window == 0:
-            _finish_window(window_buf, windows, fw, fh, w_start_sec, ts)
+            if pending:
+                _finish_window(*pending)
+            pending       = (window_buf, windows, fw, fh, w_start_sec, ts)
             window_buf    = []
             w_start_sec   = ts + 1 / fps
 
         frame_idx += 1
     cap.release()
 
-    # Flush the last partial window (also covers containers that misreport frame count).
-    # Only if it holds at least one sampled frame: a few leftover unsampled frames
-    # (e.g. 900 frames at 29.97 fps) must not become an empty 0-score window.
+    # The last partial window (also covers containers that misreport frame count):
+    # - no sampled frame in it (e.g. 900 frames at 29.97 fps): dropped, never an empty 0-score window
+    # - shorter than half a window: merged into the previous window, so a 1-second slice
+    #   can't become the session's peak or trough
+    # - otherwise: its own window
+    tail_end = (frame_idx - 1) / fps
+    if pending and window_buf and (frame_idx / fps - w_start_sec) < WINDOW_SEC / 2:
+        p_buf, p_start = pending[0], pending[4]
+        pending    = (p_buf + window_buf, windows, fw, fh, p_start, tail_end)
+        window_buf = []
+    if pending:
+        _finish_window(*pending)
     if window_buf:
-        _finish_window(window_buf, windows, fw, fh, w_start_sec, (frame_idx - 1) / fps)
+        _finish_window(window_buf, windows, fw, fh, w_start_sec, tail_end)
     if _EMBED_POOL:
         _EMBED_POOL.shutdown()
 

@@ -284,7 +284,8 @@ def _write_synthetic_video(path: Path, seconds=13, fps=30, size=(320, 240), n_fr
 
 
 def test_end_to_end_synthetic_video(tmp_path):
-    _write_synthetic_video(tmp_path / "video_sample_1.mov")
+    # 16 s -> two 6 s windows plus a 4 s tail (over half a window, so it stays a window)
+    _write_synthetic_video(tmp_path / "video_sample_1.mov", seconds=16)
     shutil.copy(ROOT / "solution.py", tmp_path / "solution.py")
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     proc = subprocess.run([sys.executable, "solution.py"], cwd=tmp_path, env=env,
@@ -323,6 +324,23 @@ def test_no_empty_tail_window_and_video_path_argument(tmp_path):
     data = json.loads((tmp_path / "engagement_output.json").read_text(encoding="utf-8"))
     assert data["video"] == "clip.mp4"
     assert len(data["time_windows"]) == 1
+
+
+def test_short_tail_merges_into_previous_window(tmp_path):
+    # 13 s at 30 fps -> windows 0-6 s, 6-12 s and a 1 s tail. The tail is under half a
+    # window, so it joins the second window instead of standing alone as a 1 s "window".
+    _write_synthetic_video(tmp_path / "clip.mov", seconds=13)
+    shutil.copy(ROOT / "solution.py", tmp_path / "solution.py")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    proc = subprocess.run([sys.executable, "solution.py", "clip.mov"], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=900)
+    assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+
+    windows = json.loads((tmp_path / "engagement_output.json").read_text(encoding="utf-8"))["time_windows"]
+    assert [w["window_id"] for w in windows] == [1, 2]
+    assert windows[0]["start_sec"] == 0.0 and windows[0]["end_sec"] == pytest.approx(5.97, abs=0.05)
+    assert windows[1]["start_sec"] == pytest.approx(6.0, abs=0.05)
+    assert windows[1]["end_sec"] == pytest.approx(12.97, abs=0.05)
 
 
 # ---------------------------------------------------------------------------
