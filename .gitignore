@@ -1,0 +1,10 @@
+# Input video: never commit
+video_sample_1.mov
+*.mov
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/

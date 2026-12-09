@@ -1,0 +1,66 @@
+# Classroom Engagement: V2
+
+V2 upgrades the V1 CPU-only OpenCV baseline (tag `v1-submitted`). The inputs and outputs are unchanged: `python solution.py` reads `video_sample_1.mov` and writes `engagement_output.json` (same keys as V1) and `engagement_report.html`. No function was renamed and no signature changed; all new code is in private `_helpers`.
+
+## What changed
+
+| Area | V1 | V2 | Why |
+|---|---|---|---|
+| Frame sampling | Every 5th frame in `__main__`, then every 5th of those again in `process_window` (about 1 fps by accident) | Sampled once in `__main__` with `SAMPLE_EVERY_N = 15` (2 fps at 30 fps). `process_window` uses every frame it gets. The effective fps is printed at startup | Fixes the double-sampling bug and makes the rate explicit |
+| Face detection | Haar cascade + 5 filters | MediaPipe Face Detection (full range) → face_recognition HOG (only if MediaPipe found nothing) → MTCNN ≥ 0.85 (only if both found nothing, skipped if not installed), plus the filtered Haar cascade as a supplement. Boxes merged with IoU-NMS at 0.40, ranked by area | Haar misses turned and small faces. The detectors' confidences aren't comparable, so NMS ranks by box area |
+| Face crop | Exact box | `bbox` stays the detector box (used for zones). `face_crop` is padded 15 % per side | Face Mesh and dlib need some context around the face |
+| Gaze | Brightness of the left/right/top/bottom halves | Face Mesh iris position (468/473) between the eye corners, averaged over both eyes. Nose-tip position between forehead and chin for "down". V1 method kept as fallback | V1 produced a lopsided split (1,080 left vs 269 right) that measured lighting, not gaze |
+| Eye openness | Canny edge density | Eye Aspect Ratio from 6 Face Mesh points per eye, mapped `EAR 0.10 → 0`, `0.35 → 100`. V1 method kept as fallback | The brief asks for openness "from face mesh" |
+| Head pose | Copied from gaze (`gaze == "forward"`) | Yaw = nose offset from the eye-corner midpoint ÷ eye distance. Facing = \|yaw\| < 0.30 and not tilted down. Falls back to gaze when there are no landmarks | Head pose is now an independent signal |
+| Landmarks | none | One Face Mesh pass per face, cached by crop hash and shared by gaze, EAR and head pose | Avoids running Face Mesh three times per face |
+| Identity tracking | Centroid within 60 px. The observation index reset every window, so tracks never expired | 128-d face_recognition embedding, L2 < 0.55 (centroid ≤ 60 px fallback when either side has no embedding). Embedding updated as `0.7·old + 0.3·new`. Global sampled-frame counter, tracks expire after 12 sampled frames | V1 reported 61 persons while each window saw 13–24 |
+| Motion | Distance between any two faces in the same zone | Distance each matched person moved since last seen, added to their zone | Measures actual movement, not distance between different people |
+| Teacher zone | Most detections, motion only as tie-break | `detections/max + mean_motion_var/max_mean_motion_var` over the 24 zones. `None` if nothing was detected | The brief says "most detections **and** highest motion variance" |
+| Report | Chart.js from a CDN (blank offline) | Inline SVG timeline (minutes on x, 0–100 on y, green/amber/red bands) and stacked gaze bars, with hover tooltips and a data table. Zones that never had a face show grey "no faces". Worst windows show m:ss, score and face collage. No scripts, no external URLs | Brief: "must work offline, no CDN" |
+| Emotion | none | Optional DeepFace boost (+15 happy/surprise, −10 sad/angry/disgust/fear), off by default (`USE_EMOTION = False`) | Experimental. Needs TensorFlow |
+| Speed | n/a | Embeddings run in a small process pool (`EMBED_WORKERS`, default min(6, CPUs − 1)) while Face Mesh scores the same frame | The `dlib-bin` wheel is built without BLAS (~0.4 s per face) and holds the GIL. Results are identical to serial |
+| Robustness | n/a | Every estimator returns a safe value on empty, tiny or noise crops. A partial last window is flushed even when the container misreports its frame count | Never crash mid-video |
+| Tests | none | `tests/test_solution.py`: 28 pytest tests (zones, NMS, EAR/iris maths, score formula, tracking, teacher zone, synthetic end-to-end run, real-face checks) | Regression safety |
+
+## Score formula
+
+```
+face_engagement = forward_gaze × 40 + eye_openness × 0.25 + head_pose × 35   (clipped to 0–100)
+forward_gaze = 1 if gaze == "forward" else 0.25
+head_pose    = 1.0 if the head faces the camera else 0.3
+```
+
+The brief writes `head_pose × 0.35`. That would make head pose worth at most 0.35 points, so V2 uses **× 35**, which makes the three terms sum to 100 (40 + 25 + 35). V1 used × 35 as well. A window's score is the mean of all face scores in it, or 0 when no face was seen.
+
+## Run
+
+Python 3.10 or 3.11 (MediaPipe has no wheel for 3.13).
+
+```bash
+python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pip install face_recognition==1.3.0 --no-deps             # dlib comes from dlib-bin
+python solution.py                                        # needs video_sample_1.mov in this folder
+```
+
+Optional: `pip install mtcnn deepface` (needs TensorFlow) enables the third detector and, with `USE_EMOTION = True`, the emotion boost. Without them the code skips both.
+
+Main settings at the top of `solution.py`: `WINDOW_SEC` (6), `SAMPLE_EVERY_N` (15), `FACE_CROP_PAD`, `GAZE_H_THRESH`, `GAZE_V_THRESH`, `HEAD_YAW_THRESH`, `EMBED_MATCH_THRESH`, `CENTROID_MATCH_PX`, `NMS_IOU_THRESH`, `EMBED_WORKERS`, `USE_EMOTION`.
+
+## Test
+
+```bash
+python -m pytest -q
+SENTIO_FACE_IMAGE=/path/to/face.jpg python -m pytest -q   # also run the real-face tests
+```
+
+The two real-face tests use the image in `SENTIO_FACE_IMAGE`, or the middle frame of `video_sample_1.mov` if it is in the repo root. Otherwise they are skipped.
+
+## Known limits
+
+- **No labelled ground truth yet**, so there is no accuracy number. Scores show relative engagement over time, not a validated measure.
+- **Back-of-head views are still undetected**: students looking down at a desk or turned away often produce no face, which lowers the person count instead of lowering the score.
+- **Zones are image regions, not seats.** The 4×6 grid splits the camera frame, so a zone can mix rows of students and a moving student changes zone.
+- **Thresholds are untuned.** For a frontal face the nose-position ratio already sits near +0.09, so `GAZE_V_THRESH = 0.12` leaves little margin. A camera mounted above the class pushes many faces over it, so they count as "down" and not facing. `EMBED_MATCH_THRESH = 0.55` can also merge different students when face crops are small and blurry (around 60 px).
+- MediaPipe's full-range detector runs on a 192 px input, so small faces in a wide classroom shot are often missed. When it finds nothing, the slower HOG detector runs on that frame.
+- Runtime is dominated by dlib embeddings: about 0.4 s per face per CPU core with the `dlib-bin` wheel.
