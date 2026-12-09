@@ -103,6 +103,44 @@ Pexels has no long classroom video, so three 1.5–2.5 minute sessions were made
 
 V2 follows what happens in the room. In the lecture it scores 76–78 while the professor talks and 70–84 while hands are up, then drops to 47–62 during laptop work, group study and high-fives. V1 found no face in 9 of the 26 high-school windows, and each of those scored 0. Windows where V2 sees only 1–3 faces swing most. Total persons (43, 21, 32) are well above the 6–10 people in each room, because every camera cut changes the angle and breaks tracking.
 
+## Evaluation (hand-checked sample)
+
+No labelled data came with the assignment, so V1 and V2 were checked by hand on 12 frames taken from the stock videos above: 1 frame from each of the six single clips and 2 from each session. Those frames hold 62 visible faces (eyes and nose showing, front or profile; backs of heads not counted). Every box either version drew was judged a face or a false alarm. The 39 real faces V2 found were then labelled by viewing direction ("forward" means toward the camera; left and right are in image coordinates), and both versions' gaze functions were run on those same faces. One person labelled everything, six gaze labels were borderline, and the sample is small, so treat these numbers as indicative.
+
+**Face detection**
+
+| | V1 | V2 |
+|---|---|---|
+| Precision | 85% (23 of 27 boxes) | 87% (39 of 45) |
+| Recall | 37% (23 of 62 faces) | 63% (39 of 62) |
+| F1 | 0.52 | 0.73 |
+
+Four of V2's six false alarms (a hand, a desk, a brick wall, a blurred head) are boxes that V1's Haar detector also drew; V2 keeps Haar as a supplement. Both versions miss faces turned far away or bowed over a desk.
+
+**Gaze** (39 faces: 17 down, 13 right, 6 left, 3 forward)
+
+| | V1 | V2 |
+|---|---|---|
+| Accuracy (4 directions) | 36% | 38% |
+| "Down": precision / recall | 67% / 12% | 100% / 53% |
+| Left and right: recall | 47% (9 of 19) | 16% (3 of 19) |
+| Faces called "forward" | 13 | 24 (3 really forward) |
+
+V2 reads gaze from the iris position inside the eye. Students mostly turn their whole head to look at someone, so the iris stays centred and V2 says "forward". The head turn V2 already measures separates the directions: average yaw −0.19 for faces looking left, +0.02 for forward, +0.20 for right. Using it for left/right whenever the eyes say "forward" raises accuracy to 46% on this sample, with the current `HEAD_YAW_THRESH`. The score already includes a head-pose term, so a turned head still lowers the engagement score even when the gaze label says "forward".
+
+**Latency** (6-core laptop, models loaded)
+
+| Step | V1 | V2 |
+|---|---|---|
+| Detect faces, per frame | 96 ms | 102 ms median, 183 ms mean, 626 ms max (when the HOG detector runs) |
+| Gaze, eye openness and head pose, per face | under 1 ms | 8 ms |
+| Identity embedding, per face | none | 331 ms (spread over `EMBED_WORKERS` processes) |
+| Whole video | 0.3–0.7× its length | 1.5–4× its length |
+
+**Person count.** On the six single clips, the average error against the people visible is 4.8 people for V1 and 4.3 for V2, so there is no clear gain on these clips.
+
+**Not measured:** the accuracy of the engagement score itself. That needs people to rate how engaged each student actually was.
+
 ## Test
 
 ```bash
@@ -114,10 +152,11 @@ The two real-face tests use the image in `SENTIO_FACE_IMAGE`, or the middle fram
 
 ## Known limits
 
-- **No labelled ground truth yet**, so there is no accuracy number. Scores show relative engagement over time, not a validated measure.
+- **No validated accuracy.** The only check is the small hand-labelled sample above. Scores show relative engagement over time, not a validated measure.
+- **Left/right gaze ignores head turns.** Gaze comes from the eyes alone, so a student who turns their head to look sideways is labelled "forward" (see Evaluation).
 - **Back-of-head views are still undetected**: students looking down at a desk or turned away often produce no face, which lowers the person count instead of lowering the score.
 - **Zones are image regions, not seats.** The 4×6 grid splits the camera frame, so a zone can mix rows of students and a moving student changes zone.
 - **The teacher zone is unreliable.** It is built only from detected faces, and a teacher facing the class has their back to the camera. On five stock clips it picked a student zone every time a teacher was visible. Body or person detection, not faces, would be needed to locate the teacher.
-- **Thresholds are untuned.** For a frontal face the nose-position ratio already sits near +0.09, so `GAZE_V_THRESH = 0.12` leaves little margin. A camera mounted above the class pushes many faces over it, so they count as "down" and not facing. `EMBED_MATCH_THRESH = 0.55` can also merge different students when face crops are small and blurry (around 60 px).
+- **Thresholds are untuned.** For a frontal face the nose-position ratio already sits near +0.09, so `GAZE_V_THRESH = 0.12` leaves little margin. On 24 face crops from the assignment's classroom video, about half the students were labelled "down". On the eye-level stock clips, no face was wrongly called "down", so the camera angle probably matters. `EMBED_MATCH_THRESH = 0.55` can also merge different students when face crops are small and blurry (around 60 px).
 - MediaPipe's full-range detector runs on a 192 px input, so small faces in a wide classroom shot are often missed. When it finds nothing, the slower HOG detector runs on that frame.
 - Runtime is dominated by dlib embeddings: about 0.4 s per face per CPU core with the `dlib-bin` wheel.

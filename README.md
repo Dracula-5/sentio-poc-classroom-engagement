@@ -69,6 +69,19 @@ V2's timeline follows what happens in the room. In the lecture it scores 76–78
 
 **Speed.** On a 6-core laptop, V2 takes about 3–4 times the video's length on these sessions (the two 2.5-minute sessions took 8.3 and 9.2 minutes). Most of that time goes to face embeddings. V1 took seconds, but it missed many faces.
 
+**Accuracy (hand-checked sample).** No labelled data came with the assignment, so 12 frames from these videos (62 visible faces) were checked by hand. Indicative only:
+
+| | V1 | V2 |
+|---|---|---|
+| Face detection precision | 85% | 87% |
+| Face detection recall | 37% | 63% |
+| "Looking down": precision / recall | 67% / 12% | 100% / 53% |
+| Gaze accuracy (forward / down / left / right) | 36% | 38% |
+| Latency: face detection per frame | 96 ms | 102 ms median |
+| Latency: whole video | 0.3–0.7× its length | 1.5–4× its length |
+
+Method, per-direction results and the latency breakdown are in `README_V2.md` under Evaluation.
+
 ## The brief, point by point
 
 | Requirement | Status |
@@ -87,9 +100,10 @@ V2's timeline follows what happens in the room. In the lecture it scores 76–78
 
 ## Known limits
 
-- **No accuracy figure.** There is no labelled data yet, so the scores show relative engagement over time, not a validated measure.
+- **No validated accuracy.** The only check is the small hand-labelled sample above, so the scores show relative engagement over time, not a validated measure.
+- **Left/right gaze misses head turns.** Gaze comes from the eyes alone, so a student who turns their head to look sideways is labelled "forward" (left/right recall 16%, V1 47%). The head turn is measured, and it lowers the score, but it is not used for the gaze label.
 - **The teacher zone is usually wrong.** It is built from faces, and a teacher facing the class has their back to the camera. On the stock clips it picked a student zone every time a teacher was visible.
-- **"Down" is over-counted.** The `GAZE_V_THRESH` threshold sits close to the value a face looking straight ahead already gives, so a camera mounted above the class labels many students as looking down.
+- **"Down" depends on the camera angle.** The `GAZE_V_THRESH` threshold sits close to the value a face looking straight ahead gives. On crops from the assignment video about half the students were labelled "down", while on the eye-level stock clips no face was wrongly called "down".
 - **Person counts drift.** They run high when students turn or move a lot, and across camera cuts. They run low when students face away.
 - **Zones are parts of the image, not seats.**
 
