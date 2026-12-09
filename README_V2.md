@@ -89,7 +89,19 @@ Free stock clips from [Pexels](https://www.pexels.com/) and [Mixkit](https://mix
 - Person totals are right or within 1 for the lecture hall and side angle. They are 2–5 too high for tiered seats and anatomy, where students turn and laugh and get a new ID. They are too low from behind, where most children show no face.
 - V1's brightness gaze put all 42 anatomy faces at "right". V2 puts 96 of 123 at "forward", which matches students watching the lecture.
 - Tiered seats has the biggest drop (71 → 47): 63 of 111 faces are "down". The students are writing, but part of this is the tight `GAZE_V_THRESH` (see Known limits).
-- The teacher zone was wrong on all four clips that show a teacher. "Most detections + motion" picks the busiest student zone, and a teacher who faces the class has their back to the camera, so their face is never detected.
+- The teacher zone was wrong on all four clips that show a teacher.
+
+### Longer sessions
+
+Pexels has no long classroom video, so three 1.5–2.5 minute sessions were made by joining, in order, the clips one creator filmed in one room with the same students. The camera cuts between clips.
+
+| Session | Length (windows) | V1 overall · range · windows with no face | V2 overall · range · windows with no face | V2 run time |
+|---|---|---|---|---|
+| University lecture (8 clips, yankrukov) | 2:33 (25) | 72 · 44–100 · 0 | 64 · 41–87 · 0 | 8.3 min |
+| Exam room (6 clips, andy-barbour) | 1:44 (17) | 49 · 0–100 · 3 | 53 · 38–70 · 0 | 4.8 min |
+| High-school class (4 clips, cottonbro) | 2:35 (26) | 37 · 0–100 · 9 | 60 · 35–84 · 0 | 9.2 min |
+
+V2 follows what happens in the room. In the lecture it scores 76–78 while the professor talks and 70–84 while hands are up, then drops to 47–62 during laptop work, group study and high-fives. V1 found no face in 9 of the 26 high-school windows, and each of those scored 0. Windows where V2 sees only 1–3 faces swing most. Total persons (43, 21, 32) are well above the 6–10 people in each room, because every camera cut changes the angle and breaks tracking. "Most detections + motion" picks the busiest student zone, and a teacher who faces the class has their back to the camera, so their face is never detected.
 
 ## Test
 
